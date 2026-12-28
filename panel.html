@@ -284,6 +284,41 @@
         border: 1px dashed var(--border);
         border-radius: var(--radius);
       }
+      .usage-status {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 10px;
+        font-size: 11px;
+        color: var(--muted-fg);
+      }
+      .usage-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+      }
+      .usage-status input[type='checkbox'] {
+        width: auto;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+      }
+      .usage-status .failed {
+        color: var(--danger);
+      }
+      .usage-status label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .usage-status select {
+        font: inherit;
+        color: var(--fg);
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+      }
       .stamp {
         margin-top: 12px;
         font-size: 10.5px;
@@ -420,7 +455,8 @@
         // drawn when the field loses focus. Actions the user just took still render at once.
         function typing() {
           var focused = document.activeElement
-          return !!(focused && focused.tagName === 'INPUT' && document.getElementById('app').contains(focused))
+          // A checkbox has no text to lose, so it never holds a redraw back.
+          return !!(focused && focused.tagName === 'INPUT' && focused.type !== 'checkbox' && document.getElementById('app').contains(focused))
         }
 
         function renderUnlessTyping() {
@@ -460,9 +496,83 @@
           ])
         }
 
-        function usageView(usage) {
-          var box = h('div', { class: 'usage' }, [mini('5h', usage.fiveHour), mini('7d', usage.sevenDay)])
-          box.title = 'Usage read ' + new Date(usage.at).toLocaleString()
+        // "just now", "5 min ago", "2 h ago", "3 d ago" (each unit rounded down). A time in
+        // the future (clock skew between the worker and this client) reads "just now".
+        function relativeTime(iso, now) {
+          var seconds = Math.floor((now - Date.parse(iso)) / 1000)
+          if (!(seconds >= 60)) return 'just now'
+          var minutes = Math.floor(seconds / 60)
+          if (minutes < 60) return minutes + ' min ago'
+          var hours = Math.floor(minutes / 60)
+          if (hours < 24) return hours + ' h ago'
+          return Math.floor(hours / 24) + ' d ago'
+        }
+
+        // Elements with data-rel-time hold an ISO time; "{}" in data-rel-text and
+        // data-rel-title is replaced by the relative time. tickRelativeTimes keeps them
+        // current without a redraw, so a focused field or a press is never disturbed.
+        function fillRelative(node, now) {
+          var rel = relativeTime(node.getAttribute('data-rel-time'), now)
+          var text = node.getAttribute('data-rel-text')
+          var title = node.getAttribute('data-rel-title')
+          if (text) node.textContent = text.replace('{}', rel)
+          if (title) node.title = title.replace('{}', rel)
+          return node
+        }
+
+        function tickRelativeTimes() {
+          var now = Date.now()
+          var nodes = document.querySelectorAll('[data-rel-time]')
+          for (var i = 0; i < nodes.length; i++) fillRelative(nodes[i], now)
+        }
+
+        function usageView(account) {
+          var usage = account.usage
+          var at = account.usageReadAt || usage.at
+          return fillRelative(
+            h('div', {
+              class: 'usage',
+              'data-rel-time': at,
+              'data-rel-title': 'Usage read {} (' + new Date(at).toLocaleString() + ')'
+            }, [mini('5h', usage.fiveHour), mini('7d', usage.sevenDay)]),
+            Date.now()
+          )
+        }
+
+        function usageStatusView() {
+          var last = snapshot.lastUsageRead
+          var settings = snapshot.usageSettings || { autoRefresh: true, intervalScope: 'all' }
+          var line = last
+            ? fillRelative(
+                h('span', {
+                  class: last.ok ? '' : 'failed',
+                  'data-rel-time': last.at,
+                  'data-rel-text': last.ok ? 'Usage updated {}' : 'Usage update failed {}',
+                  title: new Date(last.at).toLocaleString()
+                }),
+                Date.now()
+              )
+            : h('span', { text: 'Usage not read yet' })
+          var kids = [line]
+          if (canEdit) {
+            var busy = !!pending.usageSettings
+            var auto = h('input', {
+              type: 'checkbox', id: 'usage-auto', disabled: busy,
+              onchange: function () { call('accounts.setUsageSettings', { autoRefresh: auto.checked }, 'usageSettings') }
+            })
+            auto.checked = settings.autoRefresh
+            var scope = h('select', {
+              id: 'usage-scope', 'aria-label': 'Accounts read every 30 minutes', disabled: busy || !settings.autoRefresh,
+              onchange: function () { call('accounts.setUsageSettings', { intervalScope: scope.value }, 'usageSettings') }
+            }, [
+              h('option', { value: 'all', text: 'Every 30 min: all accounts' }),
+              h('option', { value: 'active', text: 'Every 30 min: active account' })
+            ])
+            scope.value = settings.intervalScope
+            kids.push(h('div', { class: 'usage-controls' }, [h('label', {}, [auto, 'Auto-refresh usage']), scope]))
+          }
+          var box = h('div', { class: 'usage-status' }, kids)
+          if (errors.usageSettings) box.appendChild(h('div', { class: 'error', text: errors.usageSettings }))
           return box
         }
 
@@ -564,7 +674,7 @@
             h('div', { class: 'label', text: account.label }),
             h('div', { class: 'meta' }, meta)
           ])
-          if (account.usage) info.appendChild(usageView(account.usage))
+          if (account.usage) info.appendChild(usageView(account))
 
           var row = h('div', { class: 'row' + (account.active ? ' active' : '') }, [
             h('div', { class: 'row-main' }, [
@@ -663,6 +773,7 @@
             ])
           )
           if (errors.toolbar) app.appendChild(h('div', { class: 'error', text: errors.toolbar }))
+          if (!none) app.appendChild(usageStatusView())
 
           if (none) {
             app.appendChild(
@@ -716,6 +827,7 @@
             },
             true
           )
+          setInterval(tickRelativeTimes, 30000)
           document.addEventListener('visibilitychange', function () {
             if (!document.hidden) load()
           })

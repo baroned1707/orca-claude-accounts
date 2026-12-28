@@ -70,3 +70,51 @@ test('the panel copy makes no claim it cannot keep', () => {
 test('the remove confirmation does not claim where the token lives', () => {
   assert.ok(!/deleted from this computer/.test(html))
 })
+
+// Runs the panel's relativeTime on its own, as the browser would.
+function panelFunction(name) {
+  const source = scripts[0].match(new RegExp(`function ${name}\\([\\s\\S]*?\\n        }\\n`))?.[0]
+  assert.ok(source, `panel defines ${name}`)
+  return vm.runInNewContext(`(${source})`)
+}
+
+test('relativeTime rounds down to the largest unit and never says "in"', () => {
+  const relativeTime = panelFunction('relativeTime')
+  const now = Date.UTC(2026, 11, 28, 12)
+  const ago = (ms) => new Date(now - ms).toISOString()
+  const S = 1000
+  const M = 60 * S
+  const H = 60 * M
+  assert.equal(relativeTime(ago(0), now), 'just now')
+  assert.equal(relativeTime(ago(59 * S), now), 'just now')
+  assert.equal(relativeTime(ago(60 * S), now), '1 min ago')
+  assert.equal(relativeTime(ago(59 * M + 59 * S), now), '59 min ago')
+  assert.equal(relativeTime(ago(60 * M), now), '1 h ago')
+  assert.equal(relativeTime(ago(23 * H + 59 * M), now), '23 h ago')
+  assert.equal(relativeTime(ago(24 * H), now), '1 d ago')
+  assert.equal(relativeTime(ago(-5 * M), now), 'just now')
+})
+
+test('the panel shows when usage was last read', () => {
+  for (const text of ['Usage updated {}', 'Usage update failed {}', 'Usage not read yet', 'Usage read {} (']) {
+    assert.ok(scripts[0].includes(text), `panel shows "${text}"`)
+  }
+  assert.match(scripts[0], /snapshot\.lastUsageRead/)
+})
+
+test('relative times tick without a redraw', () => {
+  assert.match(scripts[0], /setInterval\(tickRelativeTimes,\s*30000\)/)
+  const tick = scripts[0].match(/function tickRelativeTimes\(\)[\s\S]*?\n        }\n/)[0]
+  assert.ok(!/render\(/.test(tick), 'the tick never calls render()')
+})
+
+test('the usage settings controls call setUsageSettings with one field each', () => {
+  assert.match(scripts[0], /call\('accounts\.setUsageSettings', \{ autoRefresh: auto\.checked \}/)
+  assert.match(scripts[0], /call\('accounts\.setUsageSettings', \{ intervalScope: scope\.value \}/)
+  assert.match(scripts[0], /disabled: busy \|\| !settings\.autoRefresh/, 'the scope follows the checkbox')
+  assert.match(scripts[0], /if \(canEdit\) \{\s*var busy = !!pending\.usageSettings/, 'controls only where edits are allowed')
+})
+
+test('a focused checkbox does not hold back a redraw', () => {
+  assert.match(scripts[0], /focused\.type !== 'checkbox'/)
+})
