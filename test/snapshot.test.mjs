@@ -88,3 +88,22 @@ test('seq starts above the clock so it keeps growing after a worker restart', as
   const snapshot = await readSnapshot({ status: async () => status })
   assert.ok(snapshot.seq >= before)
 })
+
+test('usageReadAt is set for a failed reading, without its error text', () => {
+  const accounts = [{ ...status.accounts[1], usage: { ok: false, error: 'offline /secret/path', at: '2026-01-04T00:00:00.000Z' } }]
+  const snapshot = toPanelSnapshot({ drift: false, accounts })
+  assert.equal(snapshot.accounts[0].usageReadAt, '2026-01-04T00:00:00.000Z')
+  assert.equal(snapshot.accounts[0].usage, null)
+  assert.ok(!JSON.stringify(snapshot).includes('/secret/path'), 'no error text')
+})
+
+test('usageReadAt is null when the account was never read', () => {
+  const accounts = status.accounts.map(({ usage, ...rest }) => rest)
+  assert.equal(toPanelSnapshot({ drift: false, accounts }).accounts[0].usageReadAt, null)
+})
+
+test('usage settings fall back to the defaults', () => {
+  assert.deepEqual(toPanelSnapshot(status).usageSettings, { autoRefresh: true, intervalScope: 'all' })
+  const off = toPanelSnapshot({ ...status, usageSettings: { autoRefresh: false, intervalScope: 'active' } })
+  assert.deepEqual(off.usageSettings, { autoRefresh: false, intervalScope: 'active' })
+})

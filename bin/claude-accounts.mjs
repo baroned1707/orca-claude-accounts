@@ -9,9 +9,11 @@ import {
   addAccount,
   sameOrgNote,
   checkAccounts,
+  getUsageSettings,
   refreshUsage,
   removeAccount,
   renameAccount,
+  setUsageSettings,
   status,
   updateToken,
   useAccount,
@@ -32,6 +34,10 @@ const USAGE = `claude-accounts — switch Claude Code between setup-token accoun
   claude-accounts label <slot|label> <new label>
   claude-accounts rm <slot|label>    delete an account and its stored token
   claude-accounts off                remove the token; Claude Code falls back to /login
+  claude-accounts autorefresh [on|off|all|active]
+                                     usage auto-refresh after each Claude reply (Stop hook in
+                                     ~/.claude/settings.json) and every 30 min for all or the
+                                     active account; no argument shows the settings
 
 Token input: hidden prompt, or pipe it: pbpaste | claude-accounts add "Work"`
 
@@ -146,6 +152,15 @@ async function main([command, arg, ...rest]) {
     case 'remove': {
       const account = await removeAccount(need([arg, ...rest].join(' '), 'claude-accounts rm <slot|label>'))
       console.log(`Removed "${account.label}".`)
+      return
+    }
+    case 'autorefresh': {
+      const patch = { on: { autoRefresh: true }, off: { autoRefresh: false }, all: { intervalScope: 'all' }, active: { intervalScope: 'active' } }
+      if (arg !== undefined && !patch[arg]) throw new Error('usage: claude-accounts autorefresh [on|off|all|active]')
+      const settings = arg ? await setUsageSettings(patch[arg]) : await getUsageSettings()
+      console.log(
+        `Auto-refresh: ${settings.autoRefresh ? 'on' : 'off'} · every 30 min: ${settings.intervalScope === 'all' ? 'all accounts' : 'active account'}`
+      )
       return
     }
     case 'help':

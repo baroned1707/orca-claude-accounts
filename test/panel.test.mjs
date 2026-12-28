@@ -70,3 +70,69 @@ test('the panel copy makes no claim it cannot keep', () => {
 test('the remove confirmation does not claim where the token lives', () => {
   assert.ok(!/deleted from this computer/.test(html))
 })
+
+// Runs the panel's relativeTime on its own, as the browser would.
+function panelFunction(name) {
+  const source = scripts[0].match(new RegExp(`function ${name}\\([\\s\\S]*?\\n        }\\n`))?.[0]
+  assert.ok(source, `panel defines ${name}`)
+  return vm.runInNewContext(`(${source})`)
+}
+
+test('relativeTime rounds down to the largest unit and never says "in"', () => {
+  const relativeTime = panelFunction('relativeTime')
+  const now = Date.UTC(2026, 11, 28, 12)
+  const ago = (ms) => new Date(now - ms).toISOString()
+  const S = 1000
+  const M = 60 * S
+  const H = 60 * M
+  assert.equal(relativeTime(ago(0), now), 'just now')
+  assert.equal(relativeTime(ago(59 * S), now), 'just now')
+  assert.equal(relativeTime(ago(60 * S), now), '1 min ago')
+  assert.equal(relativeTime(ago(59 * M + 59 * S), now), '59 min ago')
+  assert.equal(relativeTime(ago(60 * M), now), '1 h ago')
+  assert.equal(relativeTime(ago(23 * H + 59 * M), now), '23 h ago')
+  assert.equal(relativeTime(ago(24 * H), now), '1 d ago')
+  assert.equal(relativeTime(ago(-5 * M), now), 'just now')
+})
+
+test('each account shows when its own usage was last read', () => {
+  for (const text of ['Usage updated {}', 'Usage update failed {}']) {
+    assert.ok(scripts[0].includes(text), `panel shows "${text}"`)
+  }
+  assert.match(scripts[0], /updatedView\(account, 'updated'\)/, 'on every account row')
+  assert.match(scripts[0], /active \? updatedView\(active, 'sub'\)/, 'and on the In use card')
+  assert.ok(!/lastUsageRead/.test(scripts[0]), 'no panel-wide line')
+})
+
+test('relative times tick without a redraw', () => {
+  assert.match(scripts[0], /setInterval\(tickRelativeTimes,\s*30000\)/)
+  const tick = scripts[0].match(/function tickRelativeTimes\(\)[\s\S]*?\n        }\n/)[0]
+  assert.ok(!/render\(/.test(tick), 'the tick never calls render()')
+})
+
+test('the usage settings controls send one field each', () => {
+  assert.match(scripts[0], /setUsage\(\{ autoRefresh: !auto \}\)/)
+  assert.match(scripts[0], /setUsage\(\{ intervalScope: option\[0\] \}\)/)
+  assert.match(scripts[0], /call\('accounts\.setUsageSettings', patch,/)
+  assert.match(scripts[0], /disabled: busy \|\| !auto/, 'the 30-minute choice follows the switch')
+  assert.match(scripts[0], /if \(canEdit && !none\) app\.appendChild\(prefsView\(\)\)/, 'controls only where edits are allowed')
+})
+
+test('the usage controls are accessible native-like widgets', () => {
+  assert.match(scripts[0], /role: 'switch'/)
+  assert.match(scripts[0], /role: 'radiogroup'/)
+  assert.match(scripts[0], /role: 'radio'/)
+  assert.match(html, /prefers-reduced-motion: reduce/)
+})
+
+test('a focused checkbox does not hold back a redraw', () => {
+  assert.match(scripts[0], /focused\.type !== 'checkbox'/)
+})
+
+test('the Usage section collapses, starts collapsed and animates', () => {
+  assert.match(scripts[0], /var prefsOpen = false/)
+  assert.match(scripts[0], /'aria-expanded'/)
+  assert.match(scripts[0], /setAttribute\('inert', ''\)/, 'collapsed controls cannot take focus')
+  assert.match(html, /grid-template-rows: 0fr/)
+  assert.match(html, /transition: grid-template-rows/)
+})
