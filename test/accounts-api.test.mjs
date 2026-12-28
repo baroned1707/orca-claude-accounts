@@ -24,7 +24,11 @@ function fakeStore({ gate } = {}) {
     addAccount: record('addAccount'),
     updateToken: record('updateToken'),
     renameAccount: record('renameAccount'),
-    removeAccount: record('removeAccount')
+    removeAccount: record('removeAccount'),
+    setUsageSettings: async (patch) => {
+      calls.push(`setUsageSettings:${JSON.stringify(patch)}`)
+      return { autoRefresh: patch.autoRefresh ?? true, intervalScope: patch.intervalScope ?? 'all' }
+    }
   }
 }
 
@@ -119,7 +123,9 @@ test('publicMessage keeps the messages the store writes on purpose', () => {
     'unknown account "acct-missing"',
     'several accounts are labeled "Work"; use the slot number',
     'no stored token for "Work"; update its token',
-    'no accounts yet; add one first'
+    'no accounts yet; add one first',
+    'autoRefresh must be true or false',
+    'intervalScope must be "all" or "active"'
   ]
   for (const text of allowed) assert.equal(publicMessage(new Error(text)), text)
 })
@@ -172,4 +178,35 @@ test('a failing handler rejects with the public message and logs the original', 
     throw new Error('/Users/jane/.claude/settings.json is not valid JSON; fix it before switching accounts')
   }
   await assert.rejects(api['accounts.list'](), (error) => !error.message.includes('jane'))
+})
+
+test('setUsageSettings saves through the store and reports the result', async () => {
+  const store = fakeStore()
+  const seen = []
+  const api = createAccountsApi(store, { onUsageSettings: (settings) => seen.push(settings) })
+  const snapshot = await api['accounts.setUsageSettings']({ autoRefresh: false })
+  assert.deepEqual(store.calls, ['setUsageSettings:{"autoRefresh":false}'])
+  assert.deepEqual(seen, [{ autoRefresh: false, intervalScope: 'all' }])
+  assert.ok(Array.isArray(snapshot.accounts))
+})
+
+test('setUsageSettings passes only the two known fields', async () => {
+  const store = fakeStore()
+  await createAccountsApi(store)['accounts.setUsageSettings']({ intervalScope: 'active', extra: 'x' })
+  assert.deepEqual(store.calls, ['setUsageSettings:{"intervalScope":"active"}'])
+})
+
+test('a store validation error reaches the panel verbatim', async () => {
+  const store = fakeStore()
+  store.setUsageSettings = async () => {
+    throw new Error('intervalScope must be "all" or "active"')
+  }
+  await assert.rejects(createAccountsApi(store)['accounts.setUsageSettings']({ intervalScope: 'x' }), /^Error: intervalScope must be "all" or "active"$/)
+})
+
+test('the refresh button tells the scheduler', async () => {
+  const store = fakeStore()
+  let noted = 0
+  await createAccountsApi(store, { onUsageRefreshed: () => noted++ })['accounts.usage']({})
+  assert.equal(noted, 1)
 })
