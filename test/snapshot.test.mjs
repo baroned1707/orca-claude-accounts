@@ -88,3 +88,28 @@ test('seq starts above the clock so it keeps growing after a worker restart', as
   const snapshot = await readSnapshot({ status: async () => status })
   assert.ok(snapshot.seq >= before)
 })
+
+test('lastUsageRead is the newest reading over all accounts, failed ones included', () => {
+  const accounts = [
+    { ...status.accounts[0], usage: { ...status.accounts[0].usage, at: '2026-01-03T00:00:00.000Z' } },
+    { ...status.accounts[1], usage: { ok: false, error: 'offline /secret/path', at: '2026-01-04T00:00:00.000Z' } }
+  ]
+  const snapshot = toPanelSnapshot({ drift: false, accounts })
+  assert.deepEqual(snapshot.lastUsageRead, { at: '2026-01-04T00:00:00.000Z', ok: false })
+  assert.ok(!JSON.stringify(snapshot).includes('/secret/path'), 'no error text')
+  assert.equal(snapshot.accounts[1].usageReadAt, '2026-01-04T00:00:00.000Z')
+  assert.equal(snapshot.accounts[1].usage, null)
+})
+
+test('lastUsageRead is null when no account was ever read', () => {
+  const accounts = status.accounts.map(({ usage, ...rest }) => rest)
+  const snapshot = toPanelSnapshot({ drift: false, accounts })
+  assert.equal(snapshot.lastUsageRead, null)
+  assert.equal(snapshot.accounts[0].usageReadAt, null)
+})
+
+test('usage settings fall back to the defaults', () => {
+  assert.deepEqual(toPanelSnapshot(status).usageSettings, { autoRefresh: true, intervalScope: 'all' })
+  const off = toPanelSnapshot({ ...status, usageSettings: { autoRefresh: false, intervalScope: 'active' } })
+  assert.deepEqual(off.usageSettings, { autoRefresh: false, intervalScope: 'active' })
+})
