@@ -56,3 +56,36 @@ test('commands and panel writes go through one shared write queue', async () => 
     assert.match(source, new RegExp(`serial\\([^\\n]*${command === 'slot' ? 'useAccount' : command === 'next' ? 'useNext' : 'useNone'}`), `${command} is queued`)
   }
 })
+
+test('the worker installs the usage hook and reads usage when the ping file is touched', async () => {
+  const { mkdir, readFile, rm, writeFile } = await import('node:fs/promises')
+  // An account in use whose token "lives" in a missing file: the reading fails
+  // with "no stored token" and needs no network.
+  await mkdir(store.configDir(), { recursive: true })
+  await writeFile(
+    store.metadataPath(),
+    JSON.stringify({ active: 'acct-t', accounts: [{ id: 'acct-t', label: 'T', addedAt: '2026-12-01T00:00:00.000Z', secretBackend: 'file' }] })
+  )
+  const worker = await mountWorker(main, { host: mockHost({ results: { 'statusBar.update': { ok: true } } }) })
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const settings = await readFile(store.claudeSettingsPath(), 'utf8')
+    assert.ok(settings.includes(store.usagePingPath()), 'Stop hook installed')
+
+    await writeFile(store.usagePingPath(), '')
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    const saved = JSON.parse(await readFile(store.metadataPath(), 'utf8'))
+    assert.equal(saved.accounts[0].usage?.ok, false)
+    assert.match(saved.accounts[0].usage?.at ?? '', /^\d{4}-/)
+
+    const snapshot = (await worker.request('accounts.setUsageSettings', { autoRefresh: false })) as {
+      usageSettings: { autoRefresh: boolean }
+    }
+    assert.equal(snapshot.usageSettings.autoRefresh, false)
+    assert.ok(!(await readFile(store.claudeSettingsPath(), 'utf8')).includes(store.usagePingPath()), 'Stop hook removed')
+  } finally {
+    await worker.deactivate()
+    await rm(store.metadataPath(), { force: true })
+    await rm(store.claudeSettingsPath(), { force: true })
+  }
+})
