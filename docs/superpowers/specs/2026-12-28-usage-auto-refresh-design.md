@@ -240,3 +240,15 @@ Claude Code turn ends ─▶ Stop hook (async) ─▶ touch usage-ping
 - With `intervalScope: 'all'` the timer costs up to about 48 × N small requests a day (N =
   accounts); fewer while you work, because readings from the hook move the timer forward.
 - Windows: the PowerShell command is untested, like the rest of the Windows support.
+
+## Revisions after review (owner, 2026-12-28)
+
+- The panel-wide status line is gone. Each account row shows its own `Usage updated {rel}` or
+  `Usage update failed {rel}` from `usageReadAt`, and the "In use" card shows it for the account in
+  use. The snapshot field `lastUsageRead` was removed.
+- The usage controls are a grouped "Usage" section at the end of the list. It has an iOS-style
+  switch (Auto-refresh) and a segmented control (Every 30 minutes: All | In use) in place of the
+  checkbox and the select.
+- The section can be collapsed and **starts collapsed**. Its header shows a summary ("Auto · all
+  accounts" / "Manual"). Opening and closing animate (grid rows 0fr ↔ 1fr, chevron rotation).
+  Collapsed controls are `inert`, and all motion respects `prefers-reduced-motion`.

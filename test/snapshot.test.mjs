@@ -89,23 +89,17 @@ test('seq starts above the clock so it keeps growing after a worker restart', as
   assert.ok(snapshot.seq >= before)
 })
 
-test('lastUsageRead is the newest reading over all accounts, failed ones included', () => {
-  const accounts = [
-    { ...status.accounts[0], usage: { ...status.accounts[0].usage, at: '2026-01-03T00:00:00.000Z' } },
-    { ...status.accounts[1], usage: { ok: false, error: 'offline /secret/path', at: '2026-01-04T00:00:00.000Z' } }
-  ]
+test('usageReadAt is set for a failed reading, without its error text', () => {
+  const accounts = [{ ...status.accounts[1], usage: { ok: false, error: 'offline /secret/path', at: '2026-01-04T00:00:00.000Z' } }]
   const snapshot = toPanelSnapshot({ drift: false, accounts })
-  assert.deepEqual(snapshot.lastUsageRead, { at: '2026-01-04T00:00:00.000Z', ok: false })
+  assert.equal(snapshot.accounts[0].usageReadAt, '2026-01-04T00:00:00.000Z')
+  assert.equal(snapshot.accounts[0].usage, null)
   assert.ok(!JSON.stringify(snapshot).includes('/secret/path'), 'no error text')
-  assert.equal(snapshot.accounts[1].usageReadAt, '2026-01-04T00:00:00.000Z')
-  assert.equal(snapshot.accounts[1].usage, null)
 })
 
-test('lastUsageRead is null when no account was ever read', () => {
+test('usageReadAt is null when the account was never read', () => {
   const accounts = status.accounts.map(({ usage, ...rest }) => rest)
-  const snapshot = toPanelSnapshot({ drift: false, accounts })
-  assert.equal(snapshot.lastUsageRead, null)
-  assert.equal(snapshot.accounts[0].usageReadAt, null)
+  assert.equal(toPanelSnapshot({ drift: false, accounts }).accounts[0].usageReadAt, null)
 })
 
 test('usage settings fall back to the defaults', () => {

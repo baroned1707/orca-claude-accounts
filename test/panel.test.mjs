@@ -95,11 +95,13 @@ test('relativeTime rounds down to the largest unit and never says "in"', () => {
   assert.equal(relativeTime(ago(-5 * M), now), 'just now')
 })
 
-test('the panel shows when usage was last read', () => {
-  for (const text of ['Usage updated {}', 'Usage update failed {}', 'Usage not read yet', 'Usage read {} (']) {
+test('each account shows when its own usage was last read', () => {
+  for (const text of ['Usage updated {}', 'Usage update failed {}']) {
     assert.ok(scripts[0].includes(text), `panel shows "${text}"`)
   }
-  assert.match(scripts[0], /snapshot\.lastUsageRead/)
+  assert.match(scripts[0], /updatedView\(account, 'updated'\)/, 'on every account row')
+  assert.match(scripts[0], /active \? updatedView\(active, 'sub'\)/, 'and on the In use card')
+  assert.ok(!/lastUsageRead/.test(scripts[0]), 'no panel-wide line')
 })
 
 test('relative times tick without a redraw', () => {
@@ -108,13 +110,29 @@ test('relative times tick without a redraw', () => {
   assert.ok(!/render\(/.test(tick), 'the tick never calls render()')
 })
 
-test('the usage settings controls call setUsageSettings with one field each', () => {
-  assert.match(scripts[0], /call\('accounts\.setUsageSettings', \{ autoRefresh: auto\.checked \}/)
-  assert.match(scripts[0], /call\('accounts\.setUsageSettings', \{ intervalScope: scope\.value \}/)
-  assert.match(scripts[0], /disabled: busy \|\| !settings\.autoRefresh/, 'the scope follows the checkbox')
-  assert.match(scripts[0], /if \(canEdit\) \{\s*var busy = !!pending\.usageSettings/, 'controls only where edits are allowed')
+test('the usage settings controls send one field each', () => {
+  assert.match(scripts[0], /setUsage\(\{ autoRefresh: !auto \}\)/)
+  assert.match(scripts[0], /setUsage\(\{ intervalScope: option\[0\] \}\)/)
+  assert.match(scripts[0], /call\('accounts\.setUsageSettings', patch,/)
+  assert.match(scripts[0], /disabled: busy \|\| !auto/, 'the 30-minute choice follows the switch')
+  assert.match(scripts[0], /if \(canEdit && !none\) app\.appendChild\(prefsView\(\)\)/, 'controls only where edits are allowed')
+})
+
+test('the usage controls are accessible native-like widgets', () => {
+  assert.match(scripts[0], /role: 'switch'/)
+  assert.match(scripts[0], /role: 'radiogroup'/)
+  assert.match(scripts[0], /role: 'radio'/)
+  assert.match(html, /prefers-reduced-motion: reduce/)
 })
 
 test('a focused checkbox does not hold back a redraw', () => {
   assert.match(scripts[0], /focused\.type !== 'checkbox'/)
+})
+
+test('the Usage section collapses, starts collapsed and animates', () => {
+  assert.match(scripts[0], /var prefsOpen = false/)
+  assert.match(scripts[0], /'aria-expanded'/)
+  assert.match(scripts[0], /setAttribute\('inert', ''\)/, 'collapsed controls cannot take focus')
+  assert.match(html, /grid-template-rows: 0fr/)
+  assert.match(html, /transition: grid-template-rows/)
 })
