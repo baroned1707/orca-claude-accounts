@@ -168,6 +168,12 @@ and switches the account with one press. On the desktop app the **⋯** menu nex
 account renames it, updates its token or removes it, and **Add account** adds one. The
 panel follows changes made from the command palette, the CLI or the Manage page.
 
+**Usage refreshes on its own.** After each Claude Code reply the panel reads the usage of
+the account in use (at most once a minute), and every 30 minutes it reads all accounts.
+The line under the buttons says when usage was last read ("Usage updated 5 min ago").
+Untick **Auto-refresh usage** to stop it, or set the 30-minute reading to the active
+account only. Each reading spends a tiny amount of usage (see [How it works](#how-it-works)).
+
 A status bar item shows the account in use and turns yellow when its token is close to
 expiry; pressing it lists your accounts.
 
@@ -213,6 +219,7 @@ claude-accounts next                   # switch to the next account
 claude-accounts off                    # use your normal /login session
 claude-accounts usage [slot]           # 5-hour / 7-day usage
 claude-accounts check [slot]           # validate tokens (no quota)
+claude-accounts autorefresh [on|off|all|active]  # automatic usage readings (no argument: show)
 claude-accounts token 2                # replace a token
 claude-accounts label 2 "New label"
 claude-accounts rm 2
@@ -249,6 +256,14 @@ it while running**, so new and running sessions use the selected account
   `user:profile` scope), so each reading sends the smallest model request (Haiku,
   1 output token) and reads the `anthropic-ratelimit-unified-*` headers, the same
   numbers Claude Code uses. Each reading spends a tiny amount of usage.
+- **Automatic usage** — on by default. The plugin adds one `Stop` hook to
+  `~/.claude/settings.json`: when a Claude Code reply ends it touches
+  `usage-ping` in the plugin's data folder (`async`, so Claude never waits). The plugin
+  watches that file and reads the active account's usage, at most once per minute,
+  and reads usage every 30 minutes otherwise. Your other hooks are left alone.
+  Turning auto-refresh off (panel, or `claude-accounts autorefresh off`) removes the
+  hook. If you uninstall the plugin first, the hook stays but only touches that file;
+  delete the entry whose command ends in `orca-claude-accounts/usage-ping` to clean up.
 - **Email** — the plugin records each token's organization id and shows the email
   when it matches an account signed in on this computer with `/login`.
 - **Sidebar panel** — asks the plugin worker through Orca (`plugin.request`); replies
